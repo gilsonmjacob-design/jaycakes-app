@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jaycakes • Controle de Estoque</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#4b2e2b">
+  <style>
+    body {
+      margin: 0; font-family: 'Inter', sans-serif;
+      background: #f7f3ed; color: #222;
+    }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #4b2e2b; color: #fff; padding: 10px 16px;
+    }
+    header img { height: 36px; }
+    main { padding: 20px; max-width: 900px; margin: auto; }
+    .login-box {
+      max-width: 360px; background: #fff; padding: 30px;
+      margin: 80px auto; border-radius: 16px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.1);
+      text-align: center;
+    }
+    .login-box img { height: 80px; margin-bottom: 10px; }
+    .login-box input {
+      width: 100%; padding: 10px; border: 1px solid #ccc;
+      border-radius: 8px; margin: 6px 0;
+    }
+    .login-box button {
+      width: 100%; padding: 10px; border: none; border-radius: 8px;
+      background: #4b2e2b; color: #fff; font-weight: bold; cursor: pointer;
+    }
+    .hidden { display: none; }
+    nav button {
+      background: #f7f3ed; border: 1px solid #ddd; border-radius: 8px;
+      margin: 5px; padding: 8px 12px; cursor: pointer; font-weight: 600;
+    }
+    nav button.active { background: #4b2e2b; color: #fff; }
+    .card {
+      background: #fff; padding: 20px; margin-top: 16px; border-radius: 12px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+    }
+  </style>
+</head>
+<body>
+  <div id="loginScreen" class="login-box">
+    <img src="icons/logo.png" alt="Jaycakes Logo">
+    <h2>Controle de Estoque</h2>
+    <input id="user" placeholder="Usuário" />
+    <input id="pass" type="password" placeholder="Senha" />
+    <button id="btnLogin">Entrar</button>
+    <p id="loginError" style="color:#a00;font-size:13px;display:none;">Usuário ou senha incorretos.</p>
+  </div>
+
+  <div id="app" class="hidden">
+    <header>
+      <div><img src="icons/logo.png"><span style="font-weight:700;margin-left:10px;">Jaycakes Estoque</span></div>
+      <div><span id="userName"></span> | <button onclick="logout()">Sair</button></div>
+    </header>
+
+    <nav id="menuTabs"></nav>
+    <main id="contentArea"></main>
+  </div>
+
+  <script type="module">
+    // ===== Firebase Config =====
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js";
+    import { getDatabase, ref, set, get, onValue, update, push } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyB1Pr0knLQ3MoyPxsy_e8wqKbL8k5j7T7o",
+      authDomain: "jaycakes-controle-de-estoque.firebaseapp.com",
+      databaseURL: "https://jaycakes-controle-de-estoque-default-rtdb.firebaseio.com",
+      projectId: "jaycakes-controle-de-estoque",
+      storageBucket: "jaycakes-controle-de-estoque.firebasestorage.app",
+      messagingSenderId: "861318205743",
+      appId: "1:861318205743:web:46548bab4d61f162c311da"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // ===== Login =====
+    const loginScreen = document.getElementById('loginScreen');
+    const appScreen = document.getElementById('app');
+    const btnLogin = document.getElementById('btnLogin');
+    const loginError = document.getElementById('loginError');
+    const userNameEl = document.getElementById('userName');
+    let currentUser = null;
+
+    const users = {
+      ADM: { senha: "1704", role: "adm" },
+      Auxiliar: { senha: "0326", role: "aux" }
+    };
+
+    btnLogin.onclick = () => {
+      const u = document.getElementById('user').value.trim();
+      const p = document.getElementById('pass').value.trim();
+      if (users[u] && users[u].senha === p) {
+        currentUser = { nome: u, role: users[u].role };
+        localStorage.setItem('jayUser', JSON.stringify(currentUser));
+        startApp();
+      } else {
+        loginError.style.display = 'block';
+      }
+    };
+
+    function startApp() {
+      loginScreen.classList.add('hidden');
+      appScreen.classList.remove('hidden');
+      userNameEl.textContent = currentUser.nome;
+
+      renderMenu();
+      renderContent('saida');
+    }
+
+    function logout() {
+      localStorage.removeItem('jayUser');
+      location.reload();
+    }
+
+    // ===== Navegação =====
+    const tabsAdm = [
+      { id: 'forn', name: 'Fornecedores' },
+      { id: 'prod', name: 'Produtos' },
+      { id: 'ent', name: 'Entrada' },
+      { id: 'saida', name: 'Saída' },
+      { id: 'rel', name: 'Relatórios' },
+      { id: 'user', name: 'Gerenciar Usuários' }
+    ];
+    const tabsAux = [{ id: 'saida', name: 'Saída' }];
+
+    function renderMenu() {
+      const menu = document.getElementById('menuTabs');
+      const tabs = currentUser.role === 'adm' ? tabsAdm : tabsAux;
+      menu.innerHTML = '';
+      tabs.forEach(t => {
+        const btn = document.createElement('button');
+        btn.textContent = t.name;
+        btn.onclick = () => renderContent(t.id);
+        menu.appendChild(btn);
+      });
+    }
+
+    function renderContent(tabId) {
+      const area = document.getElementById('contentArea');
+      if (tabId === 'saida') {
+        area.innerHTML = `
+          <div class='card'>
+            <h2>Lançar Saída</h2>
+            <input id='produto' placeholder='Produto' />
+            <input id='qtd' type='number' placeholder='Quantidade' />
+            <button onclick='registrarSaida()'>Confirmar Saída</button>
+            <div id='saidaLista'></div>
+          </div>`;
+        carregarSaidas();
+      } else if (tabId === 'user' && currentUser.role === 'adm') {
+        area.innerHTML = `
+          <div class='card'>
+            <h2>Gerenciar Usuários</h2>
+            <p>Funcionalidade ilustrativa: futuramente permite cadastrar novos usuários Auxiliares.</p>
+          </div>`;
+      } else {
+        area.innerHTML = `<div class='card'><h2>${tabId}</h2><p>Conteúdo em desenvolvimento.</p></div>`;
+      }
+    }
+
+    // ===== Funções Firebase =====
+    window.registrarSaida = function() {
+      const produto = document.getElementById('produto').value;
+      const qtd = Number(document.getElementById('qtd').value);
+      if (!produto || qtd <= 0) return alert('Preencha os campos.');
+      const refSaida = ref(db, 'saidas');
+      push(refSaida, {
+        produto, qtd, usuario: currentUser.nome, data: new Date().toISOString()
+      });
+      alert('Saída registrada!');
+      carregarSaidas();
+    }
+
+    function carregarSaidas() {
+      const refSaida = ref(db, 'saidas');
+      onValue(refSaida, snap => {
+        const lista = snap.val() || {};
+        const html = Object.values(lista).reverse().map(s =>
+          `<p><strong>${s.produto}</strong> — ${s.qtd} un. (${s.usuario})</p>`
+        ).join('');
+        document.getElementById('saidaLista').innerHTML = html || '<p>Sem registros.</p>';
+      });
+    }
+
+    // ===== Início =====
+    const saved = localStorage.getItem('jayUser');
+    if (saved) {
+      currentUser = JSON.parse(saved);
+      startApp();
+    }
+  </script>
+</body>
+</html>
